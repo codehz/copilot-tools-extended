@@ -1,0 +1,81 @@
+{
+  "name": "copilot-tools-extended",
+  "displayName": "Copilot Tools Extended",
+  "description": "Add more useful tools to VS Code Copilot agent mode",
+  "version": "0.0.1",
+  "engines": {
+    "vscode": "^1.125.0"
+  },
+  "categories": [
+    "AI",
+    "Chat",
+    "Other"
+  ],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "main": "./dist/extension.js",
+  "contributes": {
+    "languageModelTools": [
+      {
+        "name": "copilot-tools-extended_delete_file",
+        "displayName": "Delete File",
+        "modelDescription": "Delete a file or directory from the workspace using the VS Code file system API (moves to trash when supported). Use this instead of shell commands like rm/del when you need to remove files. Prefer absolute paths inside the workspace. For directories, set recursive=true. Does not permanently bypass the trash; refuses paths outside open workspace folders.",
+        "userDescription": "Delete a workspace file or directory (via trash when available)",
+        "canBeReferencedInPrompt": true,
+        "toolReferenceName": "delete_file",
+        "icon": "$(trash)",
+        "tags": [
+          "filesystem",
+          "edit"
+        ],
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string",
+              "description": "Absolute path, file URI, or path relative to a workspace folder of the file or directory to delete."
+            },
+            "recursive": {
+              "type": "boolean",
+              "description": "When true, delete directories and all their contents. Required to delete directories. Defaults to false."
+            }
+          },
+          "required": [
+            "path"
+          ]
+        }
+      }
+    ]
+  },
+  "scripts": {
+    "vscode:prepublish": "npm run package",
+    "compile": "npm run check-types && npm run lint && node esbuild.js",
+    "watch": "npm-run-all -p watch:*",
+    "watch:esbuild": "node esbuild.js --watch",
+    "watch:tsc": "tsc --noEmit --watch --project tsconfig.json",
+    "package": "npm run check-types && npm run lint && node esbuild.js --production",
+    "compile-tests": "tsc -p . --outDir out",
+    "watch-tests": "tsc -p . -w --outDir out",
+    "pretest": "npm run compile-tests && npm run compile && npm run lint",
+    "check-types": "tsc --noEmit",
+    "lint": "eslint src",
+    "test": "vscode-test"
+  },
+  "devDependencies": {
+    "@types/vscode": "^1.125.0",
+    "@types/mocha": "^10.0.10",
+    "@types/node": "24.x",
+    "typescript-eslint": "^8.61.1",
+    "eslint": "^10.5.0",
+    "esbuild": "^0.28.1",
+    "npm-run-all": "^4.1.5",
+    "typescript": "^6.0.3",
+    "@vscode/test-cli": "^0.0.15",
+    "@vscode/test-electron": "^3.0.0"
+  },
+  "overrides": {
+    "diff": "^8.0.4",
+    "serialize-javascript": "^7.0.6"
+  }
+}
