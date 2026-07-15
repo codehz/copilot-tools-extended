@@ -115,27 +115,194 @@ async function resolveExistingUri(inputPath: string): Promise<vscode.Uri> {
 	return fallback;
 }
 
+type PathKind = 'file' | 'directory' | 'unknown';
+
+interface ConfirmationTarget {
+	/** Path as provided / best-effort display */
+	inputPath: string;
+	/** Absolute fs path when resolvable */
+	absolutePath: string;
+	uri: vscode.Uri | undefined;
+	kind: PathKind;
+	exists: boolean;
+}
+
+function kindFromStat(stat: vscode.FileStat | undefined): PathKind {
+	if (!stat) {
+		return 'unknown';
+	}
+	return (stat.type & vscode.FileType.Directory) !== 0 ? 'directory' : 'file';
+}
+
+function kindLabel(kind: PathKind): string {
+	switch (kind) {
+		case 'directory':
+			return 'directory';
+		case 'file':
+			return 'file';
+		default:
+			return 'path';
+	}
+}
+
+/**
+ * Best-effort resolution for confirmation UI. Never throws.
+ */
+async function resolveConfirmationTarget(inputPath: string): Promise<ConfirmationTarget> {
+	const trimmed = inputPath.trim();
+	if (!trimmed) {
+		return {
+			inputPath: '(missing path)',
+			absolutePath: '(missing path)',
+			uri: undefined,
+			kind: 'unknown',
+			exists: false,
+		};
+	}
+
+	try {
+		const uri = await resolveExistingUri(trimmed);
+		let stat: vscode.FileStat | undefined;
+		try {
+			stat = await vscode.workspace.fs.stat(uri);
+		} catch {
+			stat = undefined;
+		}
+		return {
+			inputPath: trimmed,
+			absolutePath: uri.fsPath,
+			uri,
+			kind: kindFromStat(stat),
+			exists: Boolean(stat),
+		};
+	} catch {
+		// Still try to show an absolute path without existence / workspace checks.
+		try {
+			if (path.isAbsolute(trimmed)) {
+				return {
+					inputPath: trimmed,
+					absolutePath: trimmed,
+					uri: vscode.Uri.file(trimmed),
+					kind: 'unknown',
+					exists: false,
+				};
+			}
+			const folder = vscode.workspace.workspaceFolders?.[0];
+			if (folder) {
+				const uri = vscode.Uri.joinPath(folder.uri, trimmed);
+				return {
+					inputPath: trimmed,
+					absolutePath: uri.fsPath,
+					uri,
+					kind: 'unknown',
+					exists: false,
+				};
+			}
+		} catch {
+			// fall through
+		}
+		return {
+			inputPath: trimmed,
+			absolutePath: trimmed,
+			uri: undefined,
+			kind: 'unknown',
+			exists: false,
+		};
+	}
+}
+
+function buildConfirmationMessage(
+	target: ConfirmationTarget,
+	recursive: boolean
+): vscode.MarkdownString {
+	const message = new vscode.MarkdownString();
+	message.supportThemeIcons = true;
+	const label = kindLabel(target.kind);
+
+	message.appendMarkdown(`Delete ${label}:\n\n`);
+	message.appendCodeblock(target.absolutePath, 'text');
+
+	if (target.kind === 'directory') {
+		if (recursive) {
+			message.appendMarkdown(
+				`\n\n$(warning) **Recursive:** the directory and **all of its contents** will be removed.`
+			);
+		} else {
+			message.appendMarkdown(
+				`\n\n$(info) This path is a directory. Deletion requires \`recursive: true\` or the tool will fail.`
+			);
+		}
+	} else if (recursive) {
+		message.appendMarkdown(
+			`\n\n**Recursive:** yes (needed if the path is a non-empty directory).`
+		);
+	}
+
+	if (!target.exists) {
+		message.appendMarkdown(
+			`\n\n$(info) Path was not found during confirmation; the tool will re-check at invoke time.`
+		);
+	}
+
+	message.appendMarkdown(
+		`\n\nPrefers **Trash** when the OS supports it; falls back to permanent delete.`
+	);
+
+	return message;
+}
+
+function buildInvocationMessage(target: ConfirmationTarget): vscode.MarkdownString {
+	const label = kindLabel(target.kind);
+	const md = new vscode.MarkdownString(
+		`$(trash) Deleting ${label} \`${target.absolutePath}\`…`
+	);
+	md.supportThemeIcons = true;
+	return md;
+}
+
+function buildPastTenseMessage(
+	target: ConfirmationTarget,
+	usedTrash: boolean
+): vscode.MarkdownString {
+	const label = kindLabel(target.kind);
+	const trashNote = usedTrash ? ' (trash)' : ' (permanent)';
+	const md = new vscode.MarkdownString(
+		`$(check) Deleted ${label} \`${target.absolutePath}\`${trashNote}`
+	);
+	md.supportThemeIcons = true;
+	return md;
+}
+
 export class DeleteFileTool implements vscode.LanguageModelTool<DeleteFileParameters> {
 	async prepareInvocation(
 		options: vscode.LanguageModelToolInvocationPrepareOptions<DeleteFileParameters>,
 		_token: vscode.CancellationToken
 	): Promise<vscode.PreparedToolInvocation> {
-		const targetPath = options.input.path?.trim() || '(missing path)';
+		const inputPath = options.input.path?.trim() || '';
 		const recursive = options.input.recursive === true;
+		const target = await resolveConfirmationTarget(inputPath);
 
-		const message = new vscode.MarkdownString();
-		message.appendMarkdown(`Delete the following path?\n\n`);
-		message.appendCodeblock(targetPath, 'text');
-		if (recursive) {
-			message.appendMarkdown(`\n\n**Recursive:** yes (directories and contents will be removed).`);
-		}
+		const title =
+			target.kind === 'directory' ? 'Confirm deleting directory' : 'Confirm deleting file';
+
+		const confirmationMessages: vscode.LanguageModelToolConfirmationMessages = {
+			title,
+			message: buildConfirmationMessage(target, recursive),
+			// Proposed: toolInvocationApproveCombination — remember this path combination
+			approveCombination: {
+				message: `Always allow deleting \`${target.absolutePath}\``,
+				arguments: JSON.stringify({
+					path: target.absolutePath,
+					...(recursive ? { recursive: true } : {}),
+				}),
+			},
+		};
 
 		return {
-			invocationMessage: `Deleting ${targetPath}`,
-			confirmationMessages: {
-				title: 'Delete file',
-				message,
-			},
+			invocationMessage: buildInvocationMessage(target),
+			// Proposed: chatParticipantPrivate — past-tense line in chat after completion
+			pastTenseMessage: buildPastTenseMessage(target, true),
+			confirmationMessages,
 		};
 	}
 
@@ -200,11 +367,35 @@ export class DeleteFileTool implements vscode.LanguageModelTool<DeleteFileParame
 		}
 
 		const kind = isDirectory ? 'directory' : 'file';
-		return new vscode.LanguageModelToolResult([
-			new vscode.LanguageModelTextPart(
-				`Successfully deleted ${kind}: ${uri.fsPath}` +
-					(usedTrash ? ' (moved to trash).' : ' (permanently deleted; trash not supported).')
-			),
-		]);
+		const summary =
+			`Successfully deleted ${kind}: ${uri.fsPath}` +
+			(usedTrash ? ' (moved to trash).' : ' (permanently deleted; trash not supported).');
+
+		const target: ConfirmationTarget = {
+			inputPath: inputPath.trim(),
+			absolutePath: uri.fsPath,
+			uri,
+			kind: isDirectory ? 'directory' : 'file',
+			exists: true,
+		};
+
+		const parts = [new vscode.LanguageModelTextPart(summary)];
+
+		// Proposed: chatParticipantPrivate — richer chat presentation when host supports it
+		const ExtendedResult = (
+			vscode as typeof vscode & {
+				ExtendedLanguageModelToolResult?: typeof vscode.ExtendedLanguageModelToolResult;
+			}
+		).ExtendedLanguageModelToolResult;
+
+		if (ExtendedResult) {
+			const result = new ExtendedResult(parts);
+			result.toolResultMessage = buildPastTenseMessage(target, usedTrash);
+			result.toolResultDetails = [uri];
+			result.hasError = false;
+			return result;
+		}
+
+		return new vscode.LanguageModelToolResult(parts);
 	}
 }

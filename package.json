@@ -6,6 +6,10 @@
   "engines": {
     "vscode": "^1.125.0"
   },
+  "enabledApiProposals": [
+    "chatParticipantPrivate",
+    "toolInvocationApproveCombination"
+  ],
   "categories": [
     "AI",
     "Chat",
