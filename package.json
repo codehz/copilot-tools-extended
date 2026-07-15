@@ -49,6 +49,36 @@
             "path"
           ]
         }
+      },
+      {
+        "name": "copilot-tools-extended_overwrite_file",
+        "displayName": "Overwrite File",
+        "modelDescription": "Create or fully overwrite a workspace file with the complete new contents (UTF-8) via the VS Code file system API. Use this when built-in edit tools fail because they require matching old_string / partial patches, or when you need a simple full-file write instead of shell redirects (echo/cat/tee/heredoc). Prefer absolute paths inside the workspace. Pass the ENTIRE file body in `content` — this replaces any existing content and does not do search-replace. Creates parent directories if needed. Refuses paths outside open workspace folders and refuses to write when the path is a directory. Prefer specialized edit tools for small surgical changes when they work; use this tool as a reliable full-file fallback.",
+        "userDescription": "Create or fully overwrite a workspace file with complete contents",
+        "canBeReferencedInPrompt": true,
+        "toolReferenceName": "overwrite_file",
+        "icon": "$(edit)",
+        "tags": [
+          "filesystem",
+          "edit"
+        ],
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string",
+              "description": "Absolute path, file URI, or path relative to a workspace folder of the file to create or overwrite."
+            },
+            "content": {
+              "type": "string",
+              "description": "Full new file contents (UTF-8). Replaces the entire file; not a patch or diff. Required even when creating an empty file (use empty string)."
+            }
+          },
+          "required": [
+            "path",
+            "content"
+          ]
+        }
       }
     ]
   },
