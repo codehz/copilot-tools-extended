@@ -3,6 +3,10 @@
   "displayName": "Copilot Tools Extended",
   "description": "Add more useful tools to VS Code Copilot agent mode",
   "version": "0.0.1",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/codehz/copilot-tools-extended.git"
+  },
   "engines": {
     "vscode": "^1.125.0"
   },
